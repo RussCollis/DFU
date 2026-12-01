@@ -1,5 +1,0 @@
----
-triple:          'arm64-apple-darwin'
-binary-path:     '/Users/russellcollis/Library/Developer/Xcode/UntitledProjects/Untitled Project/build/Release/DFU Restore.app/Contents/MacOS/DFU Restore'
-relocations:     []
-...
