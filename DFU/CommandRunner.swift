@@ -14,9 +14,13 @@ nonisolated final class CommandRunner: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
 
+    /// - Parameter terminal: Run the tool on a pseudo-terminal instead of a pipe. cfgutil and mist only
+    ///   send progress live (and draw their progress bars) when they think they're writing to Terminal;
+    ///   on a pipe they hold output back in large chunks.
     func stream(_ executable: String,
                 _ arguments: [String],
-                currentDirectory: URL? = nil) -> AsyncThrowingStream<CommandEvent, Error> {
+                currentDirectory: URL? = nil,
+                terminal: Bool = false) -> AsyncThrowingStream<CommandEvent, Error> {
         AsyncThrowingStream { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
@@ -25,26 +29,47 @@ nonisolated final class CommandRunner: @unchecked Sendable {
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = Self.searchPath
             environment["NSUnbufferedIO"] = "YES"
+            if terminal { environment["TERM"] = "xterm-256color" }
             process.environment = environment
-
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
             process.standardInput = FileHandle.nullDevice
 
             // The stream finishes only once both EOF and termination have happened, so no output is lost.
             let state = StreamState()
-
-            pipe.fileHandleForReading.readabilityHandler = { handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                    for line in state.finishOutput() { continuation.yield(.output(line)) }
-                    if let status = state.markEOF() { Self.finish(continuation, status) }
-                } else {
-                    for line in state.append(data) { continuation.yield(.output(line)) }
-                }
+            let deliver: @Sendable (Data) -> Void = { data in
+                for line in state.append(data) { continuation.yield(.output(line)) }
             }
+            let endOfOutput: @Sendable () -> Void = {
+                for line in state.finishOutput() { continuation.yield(.output(line)) }
+                if let status = state.markEOF() { Self.finish(continuation, status) }
+            }
+
+            var pipe: Pipe?
+            var terminalSide: FileHandle?
+            var master: Int32 = -1
+            var slave: Int32 = -1
+            // A wide window so progress bars aren't wrapped or truncated.
+            var size = winsize(ws_row: 50, ws_col: 200, ws_xpixel: 0, ws_ypixel: 0)
+            if terminal, openpty(&master, &slave, nil, nil, &size) == 0 {
+                let handle = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
+                process.standardOutput = handle
+                process.standardError = handle
+                terminalSide = handle
+            } else {
+                let newPipe = Pipe()
+                process.standardOutput = newPipe
+                process.standardError = newPipe
+                newPipe.fileHandleForReading.readabilityHandler = { handle in
+                    let data = handle.availableData
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                        endOfOutput()
+                    } else {
+                        deliver(data)
+                    }
+                }
+                pipe = newPipe
+            }
+
             process.terminationHandler = { finished in
                 if let status = state.markExit(finished.terminationStatus) { Self.finish(continuation, status) }
             }
@@ -56,8 +81,31 @@ nonisolated final class CommandRunner: @unchecked Sendable {
                 try process.run()
                 lock.withLock { self.process = process }
             } catch {
-                pipe.fileHandleForReading.readabilityHandler = nil
+                pipe?.fileHandleForReading.readabilityHandler = nil
+                if master >= 0 { close(master) }
                 continuation.finish(throwing: error)
+                return
+            }
+
+            if let terminalSide {
+                // Close this process's copy of the terminal side, so reads end (EIO) once the tool exits.
+                try? terminalSide.close()
+                let fd = master
+                DispatchQueue.global(qos: .userInitiated).async {
+                    var buffer = [UInt8](repeating: 0, count: 65_536)
+                    while true {
+                        let count = read(fd, &buffer, buffer.count)
+                        if count > 0 {
+                            deliver(Data(buffer[0..<count]))
+                        } else if count < 0, errno == EINTR {
+                            continue
+                        } else {
+                            break
+                        }
+                    }
+                    close(fd)
+                    endOfOutput()
+                }
             }
         }
     }

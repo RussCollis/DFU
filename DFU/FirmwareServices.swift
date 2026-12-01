@@ -33,7 +33,7 @@ nonisolated enum IPSWInspector {
     }
 
     static func buildFromFilename(_ name: String) -> IPSWBuild? {
-        guard let match = name.firstMatch(of: /(\d+(?:\.\d+)+)_(\d{2}[A-Z]\d{1,5}[a-z]?)/) else { return nil }
+        guard let match = name.firstMatch(of: #/(\d+(?:\.\d+)+)_(\d{2}[A-Z]\d{1,5}[a-z]?)/#) else { return nil }
         return IPSWBuild(version: String(match.1), build: String(match.2))
     }
 
@@ -112,7 +112,7 @@ nonisolated enum IPSWMe {
     }
 
     static func isModelIdentifier(_ text: String) -> Bool {
-        text.wholeMatch(of: /[A-Za-z]+\d+,\d+/) != nil
+        text.wholeMatch(of: #/[A-Za-z]+\d+,\d+/#) != nil
     }
 
     private static func fetch<T: Decodable>(_ url: URL) async throws -> T {
@@ -133,14 +133,16 @@ nonisolated struct JobProgress: Equatable, Sendable {
 
     var percent: Int { Int((fraction * 100).rounded(.down)) }
 
-    /// cfgutil: "Step 2 of 2: Installing System [2/2] [*****>]  99%". Generic: any line ending in "NN%".
+    /// cfgutil: "Step 2 of 2: Installing System [2/2] [*****>]  99%", or without the bar when it isn't on a
+    /// terminal ("… [2/2] 0%"). Generic: any line ending in "NN%".
     static func parse(_ line: String) -> JobProgress? {
-        if let match = line.firstMatch(of: /^(.*?)\s*\[(\d+)\/(\d+)\]\s*\[[^\]]*\]\s*(\d{1,3})%/),
-           let step = Double(match.2), let total = Double(match.3), total > 0, let percent = Double(match.4) {
-            let fraction = ((step - 1) + percent / 100) / total
-            return JobProgress(label: String(match.1).trimmingCharacters(in: .whitespaces), fraction: min(max(fraction, 0), 1))
+        if let match = line.firstMatch(of: #/^(.*?)\s*\[(\d+)\/(\d+)\](?:\s*\[[^\]]*\])?\s*(\d{1,3})%/#),
+           let total = Int(match.3), total > 0, let percent = Double(match.4) {
+            // The step's own percentage: "Waiting for the device" (step 1) takes seconds, so blending the
+            // steps would show 50% before the install had started. The label already says "Step 2 of 2".
+            return JobProgress(label: String(match.1).trimmingCharacters(in: .whitespaces), fraction: min(max(percent / 100, 0), 1))
         }
-        if let match = line.firstMatch(of: /(\d{1,3}(?:\.\d+)?)\s*%\s*\)?\s*$/), let percent = Double(match.1), percent <= 100 {
+        if let match = line.firstMatch(of: #/(\d{1,3}(?:\.\d+)?)\s*%\s*\)?\s*$/#), let percent = Double(match.1), percent <= 100 {
             let label = String(line[..<match.range.lowerBound])
                 .trimmingCharacters(in: CharacterSet(charactersIn: " [](|#=*>-:."))
             return JobProgress(label: label, fraction: percent / 100)

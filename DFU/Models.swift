@@ -71,18 +71,21 @@ nonisolated struct ToolInventory: Sendable {
         return inventory
     }
 
-    /// `sudo -n -l <command>` succeeds without prompting only if sudoers allows that exact command with NOPASSWD.
+    /// Ready when the root-owned helper and the sudoers rule are both installed. (`sudo -n -l` isn't used:
+    /// it can ask for a password even when the rule works.) enterDFU retries setup once if sudo still refuses.
     static func isDFUHelperReady() -> Bool {
-        guard FileManager.default.isExecutableFile(atPath: dfuHelperPath) else { return false }
-        let check = Process()
-        check.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-        check.arguments = ["-n", "-l", dfuHelperPath, "dfu"]
-        check.standardOutput = FileHandle.nullDevice
-        check.standardError = FileHandle.nullDevice
-        check.standardInput = FileHandle.nullDevice
-        guard (try? check.run()) != nil else { return false }
-        check.waitUntilExit()
-        return check.terminationStatus == 0
+        dfuHelperProblem() == nil
+    }
+
+    /// What's missing for passwordless DFU, or nil if it's all in place.
+    static func dfuHelperProblem() -> String? {
+        let fm = FileManager.default
+        guard fm.isExecutableFile(atPath: dfuHelperPath) else { return "the macvdmtool helper isn't installed" }
+        let owner = (try? fm.attributesOfItem(atPath: dfuHelperPath)[.ownerAccountID] as? NSNumber)?.intValue
+        guard owner == 0 else { return "the macvdmtool helper isn't owned by root" }
+        // /etc/sudoers.d can be listed by anyone, even though the rule file itself is root-only.
+        guard fm.fileExists(atPath: sudoersPath) else { return "the sudoers rule isn't installed" }
+        return nil
     }
 
     private static func firstExecutable(_ paths: [String]) -> String? {
@@ -128,8 +131,26 @@ struct LogLine: Identifiable {
     enum Kind { case command, output, success, error, info }
     let id = UUID()
     let date = Date()
-    let text: String
+    var text: String
     let kind: Kind
+    /// Seconds since the current job started, or nil when no job was running.
+    var elapsed: TimeInterval?
+}
+
+extension TimeInterval {
+    /// Stopwatch style for log columns and the progress bar: "4:07" or "1:02:45".
+    var stopwatch: String {
+        let total = Int(rounded(.down))
+        let hours = total / 3600, minutes = (total % 3600) / 60, seconds = total % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
+                         : String(format: "%d:%02d", minutes, seconds)
+    }
+
+    /// Readable duration for summaries: "12 min, 3 sec". Under 10 seconds keeps one decimal place.
+    var spoken: String {
+        if self < 10 { return String(format: "%.1f sec", self) }
+        return Duration.seconds(rounded()).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
+    }
 }
 
 enum Page: String, CaseIterable, Identifiable {
@@ -164,6 +185,7 @@ enum Activity: Equatable {
     case enteringDFU
     case waitingForDFU
     case restoring(String)
+    case verifying(String)
     case installing(String)
 
     var title: String {
@@ -173,6 +195,7 @@ enum Activity: Equatable {
         case .enteringDFU: "Putting the target Mac into DFU mode…"
         case .waitingForDFU: "Waiting for the target Mac to appear in DFU mode…"
         case .restoring(let name): "Restoring \(name)…"
+        case .verifying(let name): "Checking \(name)…"
         case .installing(let tool): "Installing \(tool)…"
         }
     }
@@ -239,4 +262,28 @@ struct Acknowledgement: Identifiable {
                 Site(title: "Restoring a Mac with macvdmtool", url: URL(string: "https://reivajpg.github.io/posts/macvdmtool")!),
             ]),
     ]
+}
+
+/// Whether the selected IPSW suits the target Mac, according to ipsw.me.
+enum Compatibility: Equatable {
+    case unknown(String)
+    case checking
+    case signed(String)
+    case unsigned(String)
+    case notListed(String)
+
+    var message: String {
+        switch self {
+        case .unknown(let text), .signed(let text), .unsigned(let text), .notListed(let text): text
+        case .checking: "Checking with ipsw.me…"
+        }
+    }
+
+    /// Set when the restore is likely to fail.
+    var warning: String? {
+        switch self {
+        case .unsigned(let text), .notListed(let text): text
+        default: nil
+        }
+    }
 }
