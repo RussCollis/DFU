@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Observation
+import UserNotifications
 
 @Observable
 final class AppModel {
@@ -35,15 +36,76 @@ final class AppModel {
     var confirmRestore = false
     private var cancelRequested = false
 
+    // Firmware checks
+    /// Whether the selected IPSW suits the selected target Mac, from ipsw.me.
+    var compatibility: Compatibility = .unknown("Select a target Mac and an IPSW.")
+    /// Friendly names from ipsw.me, keyed by model identifier ("MacBookPro18,3" → "MacBook Pro (M1 Pro, 14-inch, 2021)").
+    var deviceNames: [String: String] = [:]
+    private var deviceInfo: [String: IPSWMeDevice] = [:]
+    private var ipswBuilds: [String: IPSWBuild] = [:]
+    /// IPSWs whose SHA-256 matched Apple's, keyed by path, size and modification date so a changed file is checked again.
+    private var verifiedKeys: Set<String> {
+        didSet { UserDefaults.standard.set(Array(verifiedKeys), forKey: Keys.verified) }
+    }
+    private var hashTask: Task<String, Error>?
+
     // Progress
     var log: [LogLine] = []
-    var activity: Activity?
+    var activity: Activity? {
+        didSet {
+            // Time each job from its first activity to the end, even if it changes stage on the way (DFU, then waiting).
+            if oldValue == nil, let activity {
+                activityStarted = .now
+                activityStartTitle = activity.title
+                append("Started: \(activity.title)", .info)
+                sleepAssertion = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                                       reason: activity.title)
+                requestNotificationPermissionOnce()
+            } else if activity == nil, let started = activityStarted {
+                let title = activityStartTitle.trimmingCharacters(in: CharacterSet(charactersIn: "…"))
+                append("\(title) took \(Date.now.timeIntervalSince(started).spoken).", .info)
+                activityStarted = nil
+                progress = nil
+                if let sleepAssertion { ProcessInfo.processInfo.endActivity(sleepAssertion) }
+                sleepAssertion = nil
+            }
+        }
+    }
+    /// When the current job started. Drives the elapsed column in the log and the timer in the progress bar.
+    private(set) var activityStarted: Date?
+    private var activityStartTitle = ""
     var statusLine = ""
+    /// Progress of the current step, parsed from cfgutil or mist output, or from the SHA-256 check.
+    var progress: JobProgress? {
+        didSet {
+            // Each new step (label) restarts the rate used for the time estimate.
+            if progress?.label != oldValue?.label {
+                progressStepStart = progress.map { (Date.now, $0.fraction) }
+            }
+        }
+    }
+    private var progressStepStart: (date: Date, fraction: Double)?
+
+    /// Estimated time left in the current step, from its rate so far. Nil until there's enough to go on
+    /// (20 seconds and 2% into the step), so early guesses don't jump around.
+    var progressRemaining: TimeInterval? {
+        guard let progress, let start = progressStepStart, progress.fraction < 1 else { return nil }
+        let elapsed = Date.now.timeIntervalSince(start.date)
+        let done = progress.fraction - start.fraction
+        guard elapsed >= 20, done >= 0.02 else { return nil }
+        return (1 - progress.fraction) * elapsed / done
+    }
+    /// The log line being rewritten in place by progress updates, so redraws don't flood the log.
+    private var progressLogID: UUID?
     private var runner: CommandRunner?
+    /// Stops idle sleep while a job runs; a restore fails if this Mac sleeps halfway through.
+    private var sleepAssertion: NSObjectProtocol?
+    private var askedForNotifications = false
 
     private enum Keys {
         static let folder = "ipswFolder"
         static let selectedIPSW = "selectedIPSW"
+        static let verified = "verifiedIPSWs"
     }
 
     static let defaultFolder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "IPSW").path
@@ -51,6 +113,7 @@ final class AppModel {
     init() {
         ipswFolder = UserDefaults.standard.string(forKey: Keys.folder) ?? Self.defaultFolder
         selectedIPSWPath = UserDefaults.standard.string(forKey: Keys.selectedIPSW)
+        verifiedKeys = Set(UserDefaults.standard.stringArray(forKey: Keys.verified) ?? [])
         scanFolder()
     }
 
@@ -74,6 +137,16 @@ final class AppModel {
     var isRestoring: Bool {
         if case .restoring = activity { return true }
         return false
+    }
+
+    var isVerifying: Bool {
+        if case .verifying = activity { return true }
+        return false
+    }
+
+    /// Time since the current job started, for notifications ("12 min, 3 sec").
+    private var jobElapsed: String {
+        activityStarted.map { Date.now.timeIntervalSince($0).spoken } ?? ""
     }
 
     // MARK: - Tools
@@ -240,17 +313,23 @@ final class AppModel {
         guard !isBusy, let mist = tools.mist,
               let firmware = remoteFirmware.first(where: { $0.build == selectedRemoteBuild }) else { return }
         let label = "\(firmware.name) \(firmware.version) (\(firmware.build))"
+        if let problem = spaceProblem(for: firmware) {
+            append(problem, .error)
+            return
+        }
         activity = .downloading(label)
         defer { activity = nil }
 
         // Matches the existing naming, e.g. "Install macOS Golden Gate 27.2_26B123.ipsw".
+        // mist's temporary folder goes in the IPSW folder, so only one volume needs the space.
         var arguments = ["download", "firmware", firmware.build,
                          "--output-directory", ipswFolder,
                          "--firmware-name", "Install %NAME% %VERSION%_%BUILD%.ipsw",
+                         "--temporary-directory", URL(fileURLWithPath: ipswFolder).appending(path: ".mist-download").path,
                          "--no-ansi"]
         if firmware.beta { arguments.append("--include-betas") }
 
-        let status = await runStep(mist, arguments)
+        let status = await runStep(mist, arguments, terminal: true)
         if status == 0 {
             append("Downloaded \(label) to \(ipswFolder).", .success)
             let expected = URL(fileURLWithPath: ipswFolder)
@@ -258,9 +337,31 @@ final class AppModel {
             scanFolder()
             if localFirmware.contains(where: { $0.id == expected }) { selectedIPSWPath = expected }
             showDownloadPanel = false
-        } else {
+            notify("Download finished", "\(label) downloaded in \(jobElapsed).", success: true)
+        } else if !cancelRequested {
             append("The download didn't finish (exit code \(status.map(String.init) ?? "?")).", .error)
+            notify("Download failed", "\(label) didn't finish downloading.", success: false)
         }
+    }
+
+    /// Margin left free after a download, so the disk doesn't fill completely.
+    private static let spaceMargin: Int64 = 2_000_000_000
+
+    /// Free space in the IPSW folder, e.g. "312 GB free on Macintosh HD".
+    var freeSpaceDescription: String? {
+        IPSWInspector.freeSpace(near: ipswFolder).map {
+            "\($0.bytes.formatted(.byteCount(style: .file))) free on \($0.volume)"
+        }
+    }
+
+    /// Why a download wouldn't fit, or nil if it does.
+    func spaceProblem(for firmware: RemoteFirmware) -> String? {
+        guard let free = IPSWInspector.freeSpace(near: ipswFolder) else { return nil }
+        let needed = firmware.size + Self.spaceMargin
+        guard free.bytes < needed else { return nil }
+        return "Not enough space on \(free.volume): \(firmware.name) \(firmware.version) needs "
+            + "\(needed.formatted(.byteCount(style: .file))) (including 2 GB to spare), "
+            + "but only \(free.bytes.formatted(.byteCount(style: .file))) is free."
     }
 
     // MARK: - Devices, DFU and restore
@@ -355,16 +456,24 @@ final class AppModel {
     /// Reboots the Mac on the other end of the DFU-port cable into DFU mode with macvdmtool (as root).
     func enterDFU() async {
         guard !isBusy, tools.macvdmtool != nil else { return }
+        cancelRequested = false
         activity = .enteringDFU
         defer { activity = nil }
 
         // First time only: one password prompt installs the helper and sudoers rule.
         if !tools.dfuHelperReady {
+            append("Passwordless DFU isn't set up yet: \(ToolInventory.dfuHelperProblem() ?? "unknown reason").", .info)
             guard await setUpPasswordlessDFU() else { return }
         }
         await refreshDevices()
         let before = Set(devices.map(\.ecid))
-        let status = await runStep("/usr/bin/sudo", ["-n", ToolInventory.dfuHelperPath, "dfu"])
+        var status = await runDFUHelper()
+        if status == Self.sudoNeedsPassword {
+            // The files are there but sudo still wants a password (e.g. the rule was edited). Set it up again once.
+            append("sudo still asked for a password, so setting up passwordless DFU again.", .info)
+            guard await setUpPasswordlessDFU() else { return }
+            status = await runDFUHelper()
+        }
         guard status == 0 else {
             append("macvdmtool couldn't put the Mac into DFU mode. Make sure the cable is in the DFU port on both Macs.", .error)
             return
@@ -378,11 +487,14 @@ final class AppModel {
             append("No device appeared in DFU mode within 90 seconds. cfgutil list returned:", .error)
             append(lastDeviceListOutput.isEmpty ? "(no output)" : lastDeviceListOutput, .output)
             append("Check the cable is in the DFU port on both Macs and that Apple Configurator shows the device. Then try again.", .info)
+            notify("Target Mac not found", "No device appeared in DFU mode within 90 seconds.", success: false)
             return
         }
         selectedECID = device.ecid
         append("Found \(device.deviceType) (ECID \(device.ecid)) in DFU mode.", .success)
+        notify("Target Mac is in DFU mode", "\(device.deviceType) is ready to restore.", success: true)
         page = .restore
+        await checkCompatibility()
         if selectedIPSW != nil {
             confirmRestore = true
         } else {
@@ -390,10 +502,20 @@ final class AppModel {
         }
     }
 
+    /// Marker status for "sudo -n refused because it needs a password".
+    private static let sudoNeedsPassword: Int32 = -1001
+
+    /// Runs `sudo -n <helper> dfu`. Returns sudoNeedsPassword if sudo refused without the rule.
+    private func runDFUHelper() async -> Int32? {
+        let firstLine = log.count
+        let status = await runStep("/usr/bin/sudo", ["-n", ToolInventory.dfuHelperPath, "dfu"])
+        let refused = log[min(firstLine, log.count)...].contains { $0.text.contains("a password is required") }
+        return refused ? Self.sudoNeedsPassword : status
+    }
+
     /// Polls cfgutil until a device that wasn't there before DFU appears. After 10 seconds any listed
     /// device counts, in case the target was already in DFU mode from an earlier attempt.
     private func waitForDFUDevice(excluding before: Set<String>, timeout: Duration) async -> ConnectedDevice? {
-        cancelRequested = false
         let start = ContinuousClock.now
         while ContinuousClock.now - start < timeout, !cancelRequested {
             await refreshDevices()
@@ -410,6 +532,27 @@ final class AppModel {
 
     func restore() async {
         guard !isBusy, let cfgutil = tools.cfgutil, let ipsw = selectedIPSW else { return }
+        cancelRequested = false
+        // Check the file before erasing anything. A verified file isn't hashed again.
+        if !isVerified(ipsw) {
+            activity = .verifying(ipsw.name)
+            switch await verify(ipsw) {
+            case .verified:
+                break
+            case .mismatch(let reason):
+                append(reason, .error)
+                append("Restore stopped before erasing the target. Download the IPSW again.", .error)
+                notify("Restore stopped", "\(ipsw.name) failed its SHA-256 check.", success: false)
+                activity = nil
+                return
+            case .unavailable(let reason):
+                if cancelRequested { activity = nil; return }
+                append("\(reason) Restoring without a checksum check.", .info)
+            }
+        }
+        if let warning = compatibility.warning {
+            append("Warning: \(warning)", .error)
+        }
         activity = .restoring(ipsw.name)
         defer { activity = nil }
 
@@ -417,11 +560,13 @@ final class AppModel {
         if let selectedECID { arguments += ["--ecid", selectedECID] }
         arguments += ["restore", "-I", ipsw.url.path]
 
-        let status = await runStep(cfgutil, arguments)
+        let status = await runStep(cfgutil, arguments, terminal: true)
         if status == 0 {
             append("Restore finished. The target Mac restarts into Setup Assistant.", .success)
-        } else {
+            notify("Restore finished", "\(ipsw.name) restored in \(jobElapsed).", success: true)
+        } else if !cancelRequested {
             append("The restore failed (exit code \(status.map(String.init) ?? "?")). See the output above.", .error)
+            notify("Restore failed", "\(ipsw.name) didn't restore. See the Activity Log.", success: false)
         }
         await refreshDevices()
     }
@@ -429,13 +574,203 @@ final class AppModel {
     func cancelActivity() {
         cancelRequested = true
         runner?.cancel()
+        hashTask?.cancel()
         append("Cancelled.", .info)
+    }
+
+    // MARK: - Checksum and compatibility
+
+    enum VerifyResult {
+        case verified
+        case mismatch(String)
+        case unavailable(String)
+    }
+
+    private func verificationKey(_ ipsw: LocalIPSW) -> String {
+        "\(ipsw.url.path)|\(ipsw.size)|\(Int(ipsw.modified.timeIntervalSince1970))"
+    }
+
+    func isVerified(_ ipsw: LocalIPSW) -> Bool {
+        verifiedKeys.contains(verificationKey(ipsw))
+    }
+
+    /// Verify Now button: checks the selected IPSW as its own job.
+    func verifySelected() async {
+        guard !isBusy, let ipsw = selectedIPSW else { return }
+        cancelRequested = false
+        activity = .verifying(ipsw.name)
+        defer { activity = nil }
+        switch await verify(ipsw) {
+        case .verified:
+            notify("IPSW verified", "\(ipsw.name) matches Apple's SHA-256.", success: true)
+        case .mismatch(let reason):
+            append(reason, .error)
+            notify("IPSW failed its check", reason, success: false)
+        case .unavailable(let reason):
+            if !cancelRequested { append(reason, .info) }
+        }
+    }
+
+    /// Compares the file's size and SHA-256 with Apple's published values (from ipsw.me).
+    private func verify(_ ipsw: LocalIPSW) async -> VerifyResult {
+        guard let build = await build(of: ipsw) else {
+            return .unavailable("Couldn't read the build number from \(ipsw.url.lastPathComponent).")
+        }
+        append("Looking up Apple's checksum for macOS \(build.description) on ipsw.me…", .info)
+        let remote: IPSWMeFirmware
+        do {
+            guard let found = try await IPSWMe.macFirmware(build) else {
+                return .unavailable("ipsw.me doesn't list macOS \(build.description), so its checksum can't be checked.")
+            }
+            remote = found
+        } catch {
+            return .unavailable("Couldn't reach ipsw.me (\(error.localizedDescription)).")
+        }
+
+        // A size mismatch means an incomplete or different file; no need to hash it.
+        if let expected = remote.filesize, expected != ipsw.size {
+            return .mismatch("\(ipsw.url.lastPathComponent) is \(ipsw.size.formatted(.byteCount(style: .file))), "
+                + "but Apple's file is \(expected.formatted(.byteCount(style: .file))). It may be an incomplete download.")
+        }
+        guard let expectedHash = remote.sha256sum?.lowercased() else {
+            return .unavailable("ipsw.me has no SHA-256 for macOS \(build.description).")
+        }
+
+        append("Checking the SHA-256 of \(ipsw.url.lastPathComponent)…", .info)
+        progress = JobProgress(label: "Checking SHA-256", fraction: 0)
+        let url = ipsw.url
+        // The hash runs off the main actor and streams its progress back; only the newest value matters.
+        let (updates, continuation) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let task = Task.detached(priority: .userInitiated) {
+            defer { continuation.finish() }
+            return try IPSWInspector.sha256(of: url) { continuation.yield($0) }
+        }
+        let watcher = Task {
+            for await fraction in updates where isVerifying {
+                progress = JobProgress(label: "Checking SHA-256", fraction: fraction)
+            }
+        }
+        defer { watcher.cancel() }
+        hashTask = task
+        defer { hashTask = nil; progress = nil }
+        do {
+            let hash = try await task.value
+            guard hash == expectedHash else {
+                return .mismatch("\(ipsw.url.lastPathComponent) doesn't match Apple's SHA-256. The file is damaged or isn't the build it claims to be.")
+            }
+            verifiedKeys.insert(verificationKey(ipsw))
+            append("SHA-256 matches Apple's for macOS \(build.description).", .success)
+            return .verified
+        } catch is CancellationError {
+            return .unavailable("SHA-256 check cancelled.")
+        } catch {
+            return .unavailable("Couldn't read \(ipsw.url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// Version and build of an IPSW, read once from its BuildManifest.plist.
+    func build(of ipsw: LocalIPSW) async -> IPSWBuild? {
+        if let cached = ipswBuilds[ipsw.id] { return cached }
+        let url = ipsw.url
+        let build = await Task.detached { IPSWInspector.readBuild(of: url) }.value
+        if let build { ipswBuilds[ipsw.id] = build }
+        return build
+    }
+
+    /// Checks with ipsw.me that Apple signs the selected IPSW for the selected target Mac.
+    func checkCompatibility() async {
+        guard let ipsw = selectedIPSW else {
+            compatibility = .unknown("No IPSW selected.")
+            return
+        }
+        guard let device = devices.first(where: { $0.ecid == selectedECID }) else {
+            compatibility = .unknown("Connect the target in DFU mode to check that this IPSW suits it.")
+            return
+        }
+        let model = device.deviceType
+        guard IPSWMe.isModelIdentifier(model) else {
+            compatibility = .unknown("cfgutil reported the model as \u{201C}\(model)\u{201D}, so it can't be looked up.")
+            return
+        }
+        compatibility = .checking
+        guard let build = await build(of: ipsw) else {
+            compatibility = .unknown("Couldn't read the build number from the IPSW.")
+            return
+        }
+        do {
+            let info: IPSWMeDevice
+            if let cached = deviceInfo[model] {
+                info = cached
+            } else {
+                info = try await IPSWMe.device(model)
+                deviceInfo[model] = info
+                deviceNames[model] = info.name
+            }
+            if let firmware = info.firmwares.first(where: { $0.buildid == build.build }) {
+                compatibility = firmware.signed
+                    ? .signed("Apple signs macOS \(build.description) for \(info.name).")
+                    : .unsigned("Apple no longer signs macOS \(build.description) for \(info.name), so the restore will fail.")
+            } else {
+                // ipsw.me lists newest first; the three latest signed builds are the useful suggestions.
+                let signed = info.firmwares.filter(\.signed).prefix(3).map { "\($0.version) (\($0.buildid))" }
+                let suggestion = signed.isEmpty ? "" : " Latest builds Apple signs for it: \(signed.joined(separator: ", "))."
+                compatibility = .notListed("macOS \(build.description) isn't listed for \(info.name).\(suggestion)")
+            }
+        } catch {
+            compatibility = .unknown("Couldn't reach ipsw.me (\(error.localizedDescription)).")
+        }
+    }
+
+    // MARK: - Notifications
+
+    private func requestNotificationPermissionOnce() {
+        guard !askedForNotifications else { return }
+        askedForNotifications = true
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+    }
+
+    /// Notification plus a Dock badge when the app is in the background. Restores take a while, so you can walk away.
+    private func notify(_ title: String, _ body: String, success: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        Task { try? await UNUserNotificationCenter.current().add(request) }
+        if !NSApp.isActive {
+            NSApp.dockTile.badgeLabel = success ? "✓" : "!"
+            if !success { NSApp.requestUserAttention(.criticalRequest) }
+        }
+    }
+
+    func clearDockBadge() {
+        NSApp.dockTile.badgeLabel = nil
     }
 
     // MARK: - Log and process helpers
 
+    /// Progress lines (cfgutil and mist redraw them many times a second) update one log line in place.
+    private func handleOutput(_ line: String) {
+        guard let parsed = JobProgress.parse(line) else {
+            append(line, .output)
+            return
+        }
+        let label = parsed.label.isEmpty ? (activity?.title ?? "Working") : parsed.label
+        let update = JobProgress(label: label, fraction: parsed.fraction)
+        guard update != progress else { return }
+        progress = update
+        statusLine = line
+        if let id = progressLogID, let index = log.lastIndex(where: { $0.id == id }) {
+            log[index].text = line
+        } else {
+            append(line, .output)
+            progressLogID = log.last?.id
+        }
+    }
+
     func append(_ text: String, _ kind: LogLine.Kind) {
-        log.append(LogLine(text: text, kind: kind))
+        progressLogID = nil
+        log.append(LogLine(text: text, kind: kind, elapsed: activityStarted.map { Date.now.timeIntervalSince($0) }))
         if log.count > 5000 { log.removeFirst(log.count - 5000) }
         if kind != .command { statusLine = text }
     }
@@ -443,30 +778,40 @@ final class AppModel {
     func clearLog() { log.removeAll() }
 
     func copyLog() {
-        let text = log.map { "[\($0.date.formatted(date: .omitted, time: .standard))] \($0.text)" }.joined(separator: "\n")
+        let text = log.map { line in
+            let elapsed = line.elapsed.map { " +\($0.stopwatch)" } ?? ""
+            return "[\(line.date.formatted(date: .omitted, time: .standard))\(elapsed)] \(line.text)"
+        }
+        .joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Runs one command, streaming its output into the log. Returns nil if it couldn't start.
     @discardableResult
-    private func runStep(_ executable: String, _ arguments: [String], echo: String? = nil) async -> Int32? {
+    private func runStep(_ executable: String, _ arguments: [String], echo: String? = nil, terminal: Bool = false) async -> Int32? {
         let runner = CommandRunner()
         self.runner = runner
         defer { self.runner = nil }
         append("$ " + (echo ?? ([executable] + arguments).map { $0.contains(" ") ? $0.shellQuoted : $0 }.joined(separator: " ")), .command)
 
         var status: Int32?
+        let started = Date.now
         do {
-            for try await event in runner.stream(executable, arguments) {
+            for try await event in runner.stream(executable, arguments, terminal: terminal) {
                 switch event {
-                case .output(let line): append(line, .output)
+                case .output(let line): handleOutput(line)
                 case .exit(let code): status = code
                 }
             }
         } catch {
             append("Couldn't run \(executable): \(error.localizedDescription)", .error)
             return nil
+        }
+        let took = Date.now.timeIntervalSince(started).spoken
+        progress = nil
+        if let status {
+            append("Command finished in \(took) (exit code \(status)).", status == 0 ? .info : .error)
         }
         return status
     }

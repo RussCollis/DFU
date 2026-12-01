@@ -29,6 +29,12 @@ struct ContentView: View {
         .frame(minWidth: 960, minHeight: 640)
         .task { await model.checkTools() }
         .task { await model.watchDevices() }
+        .task {
+            // Clear the "done" or "failed" Dock badge when you come back to the app.
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                model.clearDockBadge()
+            }
+        }
     }
 }
 
@@ -125,14 +131,36 @@ private struct ActivityBar: View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.border)
             HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(activity.title).font(.system(size: 13, weight: .semibold))
-                    Text(model.statusLine)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                if model.progress == nil {
+                    ProgressView().controlSize(.small)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(activity.title).font(.system(size: 13, weight: .semibold))
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.grey)
+                            .help("Keeping this Mac awake until the job finishes")
+                            .accessibilityLabel("Keeping this Mac awake")
+                        if let started = model.activityStarted {
+                            // Live stopwatch for the whole job.
+                            TimelineView(.periodic(from: started, by: 1)) { context in
+                                Label(context.date.timeIntervalSince(started).stopwatch, systemImage: "timer")
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(Theme.teal)
+                                    .accessibilityLabel("Elapsed time")
+                            }
+                        }
+                    }
+                    if let progress = model.progress {
+                        JobProgressView(progress: progress)
+                    } else {
+                        Text(model.statusLine)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 Spacer()
                 Button("Show Log") { model.page = .activity }.buttonStyle(.panel)
@@ -338,6 +366,14 @@ private struct FirmwarePage: View {
                         Text(ipsw.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
                     }
                     .width(90)
+                    TableColumn("SHA-256") { ipsw in
+                        if model.isVerified(ipsw) {
+                            StatusLabel(text: "Matches", symbol: "checkmark.shield.fill", color: Theme.green)
+                        } else {
+                            StatusLabel(text: "Not checked", symbol: "shield", color: Theme.grey)
+                        }
+                    }
+                    .width(110)
                     TableColumn("Modified") { ipsw in
                         Text(ipsw.modified.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
                     }
@@ -369,7 +405,8 @@ private struct DownloadPanel: View {
         @Bindable var model = model
         let firmware = model.visibleRemoteFirmware
 
-        Panel("Download with mist", footer: "Files are saved to the IPSW folder as \"Install <name> <version>_<build>.ipsw\".") {
+        Panel("Download with mist", footer: "Files are saved to the IPSW folder as \"Install <name> <version>_<build>.ipsw\"."
+              + (model.freeSpaceDescription.map { " \($0)." } ?? "")) {
             Toggle("Show betas", isOn: $model.includeBetas).toggleStyle(.checkbox)
             Toggle("Signed only", isOn: $model.signedOnly)
                 .toggleStyle(.checkbox)
@@ -420,11 +457,17 @@ private struct DownloadPanel: View {
                 .frame(height: 260)
 
                 Divider().overlay(Theme.border)
+                let selected = firmware.first { $0.build == model.selectedRemoteBuild }
+                let spaceProblem = selected.flatMap { model.spaceProblem(for: $0) }
                 HStack {
+                    if let spaceProblem {
+                        StatusLabel(text: spaceProblem, symbol: "externaldrive.badge.exclamationmark", color: Theme.red)
+                            .lineLimit(2)
+                    }
                     Spacer()
                     Button("Download Selected") { Task { await model.downloadSelectedFirmware() } }
                         .buttonStyle(.panel)
-                        .disabled(model.isBusy || !firmware.contains { $0.build == model.selectedRemoteBuild })
+                        .disabled(model.isBusy || selected == nil || spaceProblem != nil)
                 }
                 .padding(12)
             }
@@ -476,6 +519,7 @@ private struct RestorePage: View {
                     ("Folder", ipsw.url.deletingLastPathComponent().path),
                     ("Size", ipsw.size.formatted(.byteCount(style: .file))),
                 ], monospaced: ["Folder"])
+                FirmwareChecks(ipsw: ipsw)
             } else {
                 StatusLabel(text: "No firmware selected.", symbol: "xmark.circle.fill", color: Theme.red)
                     .padding(16)
@@ -511,28 +555,12 @@ private struct RestorePage: View {
                     }
                     .padding(16)
                 } else {
-                    Table(model.devices, selection: $model.selectedECID) {
-                        TableColumn("Device") { device in
-                            Label {
-                                Text(device.name.isEmpty ? device.deviceType : device.name)
-                                    .font(.system(size: 13, weight: .medium))
-                            } icon: {
-                                Image(systemName: "laptopcomputer").foregroundStyle(Theme.navy)
-                            }
+                    VStack(spacing: 0) {
+                        ForEach(model.devices) { device in
+                            if device.id != model.devices.first?.id { Divider().overlay(Theme.border) }
+                            DeviceRow(device: device)
                         }
-                        TableColumn("Type") { device in Text(device.deviceType) }.width(140)
-                        TableColumn("ECID") { device in
-                            Text(device.ecid).font(.system(size: 12, design: .monospaced))
-                        }
-                        .width(170)
-                        TableColumn("Status") { _ in
-                            StatusLabel(text: "Ready to restore", symbol: "checkmark.circle.fill", color: Theme.green)
-                        }
-                        .width(140)
                     }
-                    .tableStyle(.inset)
-                    .alternatingRowBackgrounds(.disabled)
-                    .frame(height: CGFloat(model.devices.count) * 28 + 32)
                 }
                 if let error = model.deviceError {
                     StatusLabel(text: error, symbol: "exclamationmark.triangle.fill", color: Theme.orange)
@@ -543,26 +571,33 @@ private struct RestorePage: View {
 
         Panel("3. Restore", footer: "Runs cfgutil restore -I with the selected IPSW. The target Mac is erased and restarts into Setup Assistant.") {
             VStack(alignment: .leading, spacing: 12) {
-                if inDFU {
+                if model.isRestoring || model.isVerifying {
+                    RestoreProgress()
+                } else if inDFU {
                     StatusLabel(text: "Target in DFU mode", symbol: "checkmark.circle.fill", color: Theme.green)
                 } else {
                     StatusLabel(text: "No device in DFU mode yet. cfgutil will wait for one.", symbol: "clock", color: Theme.grey)
                 }
                 HStack {
                     Spacer()
-                    if model.isRestoring {
-                        Button("Stop Restore") { model.cancelActivity() }.buttonStyle(.panelDestructive)
+                    if model.isRestoring || model.isVerifying {
+                        Button(model.isVerifying ? "Stop Check" : "Stop Restore") { model.cancelActivity() }
+                            .buttonStyle(.panelDestructive)
+                    } else {
+                        Button("Restore macOS…") { model.confirmRestore = true }
+                            .buttonStyle(.panelPrimary)
+                            .disabled(model.isBusy || tools.cfgutil == nil || model.selectedIPSW == nil
+                                      || (model.devices.count > 1 && model.selectedECID == nil))
                     }
-                    Button("Restore macOS…") { model.confirmRestore = true }
-                        .buttonStyle(.panelPrimary)
-                        .disabled(model.isBusy || tools.cfgutil == nil || model.selectedIPSW == nil
-                                  || (model.devices.count > 1 && model.selectedECID == nil))
                 }
             }
             .padding(16)
         }
 
         LogPreview()
+            .task(id: "\(model.selectedECID ?? "")|\(model.selectedIPSWPath ?? "")|\(model.devices.count)") {
+                await model.checkCompatibility()
+            }
 
         .alert("Put the connected Mac into DFU mode?", isPresented: $confirmDFU) {
             Button("Enter DFU Mode") { Task { await model.enterDFU() } }
@@ -575,7 +610,8 @@ private struct RestorePage: View {
             Button("Erase and Restore", role: .destructive) { Task { await model.restore() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(model.selectedECID.map { "Device \($0)" } ?? "The device in DFU mode") is erased and gets \(model.selectedIPSW?.name ?? "the selected firmware"). This can't be undone.")
+            Text("\(model.selectedECID.map { "Device \($0)" } ?? "The device in DFU mode") is erased and gets \(model.selectedIPSW?.name ?? "the selected firmware"). This can't be undone."
+                 + (model.compatibility.warning.map { "\n\nWarning: \($0)" } ?? ""))
         }
     }
 }
@@ -643,6 +679,11 @@ private struct LogLines: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(line.date.formatted(date: .omitted, time: .standard))
                         .foregroundStyle(.tertiary)
+                    // Time since the job started, blank outside a job.
+                    Text(line.elapsed.map { "+" + $0.stopwatch } ?? "")
+                        .foregroundStyle(Theme.teal)
+                        .frame(width: 62, alignment: .trailing)
+                        .help("Time since this job started")
                     Image(systemName: symbol(for: line.kind))
                         .foregroundStyle(color(for: line.kind))
                         .frame(width: 12)
@@ -682,6 +723,21 @@ private struct LogLines: View {
 #Preview {
     ContentView()
         .environment(AppModel())
+}
+
+#Preview("Restoring") {
+    let model = AppModel()
+    model.devices = [ConnectedDevice(ecid: "0x410242ED8801E", deviceType: "MacBookPro18,1", name: "", location: "")]
+    model.selectedECID = "0x410242ED8801E"
+    model.deviceNames["MacBookPro18,1"] = "MacBook Pro (M1 Pro, 16-inch, 2021)"
+    model.activity = .restoring("Install macOS Golden Gate 27.2.1_26B131")
+    model.progress = JobProgress(label: "Step 2 of 2: Installing System", fraction: 0.49)
+    return ScrollView {
+        VStack(alignment: .leading, spacing: 20) { RestorePage() }.padding(24)
+    }
+    .background(Theme.content)
+    .frame(width: 960, height: 1100)
+    .environment(model)
 }
 
 // MARK: - About and credits
@@ -751,5 +807,159 @@ private struct AcknowledgementRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+}
+
+/// Determinate progress for the current step, e.g. "Step 2 of 2: Installing System  45%".
+private struct JobProgressView: View {
+    let progress: JobProgress
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView(value: progress.fraction)
+                .progressViewStyle(.linear)
+                .tint(Theme.primary)
+                .frame(maxWidth: 320)
+            Text("\(progress.label)  \(progress.percent)%")
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(progress.label), \(progress.percent) percent")
+    }
+}
+
+/// Checksum and compatibility lines under the selected IPSW.
+private struct FirmwareChecks: View {
+    @Environment(AppModel.self) private var model
+    let ipsw: LocalIPSW
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if model.isVerified(ipsw) {
+                    StatusLabel(text: "SHA-256 matches Apple's", symbol: "checkmark.shield.fill", color: Theme.green)
+                } else if model.isVerifying {
+                    StatusLabel(text: "Checking SHA-256…", symbol: "shield", color: Theme.blue)
+                } else {
+                    StatusLabel(text: "Not checked yet. It's checked automatically before restoring.", symbol: "shield", color: Theme.grey)
+                    Button("Verify Now") { Task { await model.verifySelected() } }
+                        .buttonStyle(.panel)
+                        .disabled(model.isBusy)
+                }
+            }
+            compatibilityLabel
+        }
+        .padding([.horizontal, .bottom], 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var compatibilityLabel: some View {
+        let text = model.compatibility.message
+        switch model.compatibility {
+        case .signed: StatusLabel(text: text, symbol: "checkmark.seal.fill", color: Theme.green)
+        case .unsigned, .notListed: StatusLabel(text: text, symbol: "exclamationmark.triangle.fill", color: Theme.red)
+        case .checking: StatusLabel(text: text, symbol: "arrow.triangle.2.circlepath", color: Theme.blue)
+        case .unknown: StatusLabel(text: text, symbol: "questionmark.circle", color: Theme.grey)
+        }
+    }
+}
+
+/// One connected device: friendly model name, identifier, ECID and status. Click to select it.
+private struct DeviceRow: View {
+    @Environment(AppModel.self) private var model
+    let device: ConnectedDevice
+
+    var body: some View {
+        let selected = model.selectedECID == device.ecid
+        let friendly = model.deviceNames[device.deviceType]
+        Button {
+            model.selectedECID = device.ecid
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "laptopcomputer")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.navy)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(friendly ?? (device.name.isEmpty ? device.deviceType : device.name))
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(friendly == nil ? "ECID \(device.ecid)" : "\(device.deviceType) · ECID \(device.ecid)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                if model.isRestoring && selected {
+                    StatusLabel(text: "Restoring", symbol: "arrow.down.circle.fill", color: Theme.blue)
+                } else {
+                    StatusLabel(text: "In DFU mode", symbol: "checkmark.circle.fill", color: Theme.green)
+                }
+                if model.devices.count > 1 {
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(selected ? Theme.primary : Theme.grey)
+                        .accessibilityLabel(selected ? "Selected" : "Not selected")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(selected && model.devices.count > 1 ? Theme.rowHighlight : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Large progress for the Restore panel: step, percentage, bar, elapsed time and an estimate of what's left.
+private struct RestoreProgress: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let progress = model.progress {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(progress.label).font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Text("\(progress.percent)%")
+                        .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.primary)
+                }
+                ProgressView(value: progress.fraction)
+                    .progressViewStyle(.linear)
+                    .tint(Theme.primary)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(model.activity?.title ?? "Working…").font(.system(size: 13, weight: .medium))
+                }
+                ProgressView().progressViewStyle(.linear).tint(Theme.primary)
+            }
+            if let started = model.activityStarted {
+                // Ticks every second so the elapsed time and estimate stay current between progress updates.
+                TimelineView(.periodic(from: started, by: 1)) { context in
+                    HStack(spacing: 16) {
+                        Label("Elapsed \(context.date.timeIntervalSince(started).stopwatch)", systemImage: "timer")
+                        if let remaining = model.progressRemaining {
+                            Label("About \(Self.roughly(remaining)) left", systemImage: "hourglass")
+                        }
+                        Spacer()
+                        Label("Keeping this Mac awake", systemImage: "cup.and.saucer.fill")
+                            .foregroundStyle(Theme.grey)
+                    }
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(Theme.teal)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "1 min", "6 min", "1 hr 5 min": an estimate shouldn't look more precise than it is.
+    static func roughly(_ seconds: TimeInterval) -> String {
+        if seconds < 60 { return "1 min" }
+        let minutes = Int((seconds / 60).rounded())
+        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) hr \(minutes % 60) min"
     }
 }
