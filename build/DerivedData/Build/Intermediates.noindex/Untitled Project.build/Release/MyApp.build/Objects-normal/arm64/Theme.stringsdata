@@ -1,0 +1,16 @@
+{
+  "source": "/Users/russellcollis/Library/Developer/Xcode/UntitledProjects/Untitled Project/MyApp/Theme.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "%lld",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 170
+        }
+      }
+    ]
+  },
+  "version": 1
+}

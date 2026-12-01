@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>logFormatVersion</key>
+	<integer>13</integer>
+	<key>logs</key>
+	<dict>
+		<key>4CA8C4A2-B883-4B55-A03D-621DA4E32A11</key>
+		<dict>
+			<key>className</key>
+			<string>IDECommandLineBuildLog</string>
+			<key>documentTypeString</key>
+			<string>&lt;nil&gt;</string>
+			<key>domainType</key>
+			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
+			<key>fileName</key>
+			<string>4CA8C4A2-B883-4B55-A03D-621DA4E32A11.xcactivitylog</string>
+			<key>hasPrimaryLog</key>
+			<true/>
+			<key>primaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>S</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>0</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>0</integer>
+			</dict>
+			<key>schemeIdentifier-containerName</key>
+			<string>Untitled Project project</string>
+			<key>schemeIdentifier-schemeName</key>
+			<string>MyApp</string>
+			<key>schemeIdentifier-sharedScheme</key>
+			<integer>1</integer>
+			<key>signature</key>
+			<string>Building project Untitled Project with scheme MyApp and configuration Release</string>
+			<key>timeStartedRecording</key>
+			<real>817811439.80277896</real>
+			<key>timeStoppedRecording</key>
+			<real>817811444.77085304</real>
+			<key>title</key>
+			<string>Building project Untitled Project with scheme MyApp and configuration Release</string>
+			<key>uniqueIdentifier</key>
+			<string>4CA8C4A2-B883-4B55-A03D-621DA4E32A11</string>
+		</dict>
+		<key>A7A1A76B-9E54-4A62-A9A0-D7AE1736C982</key>
+		<dict>
+			<key>className</key>
+			<string>IDECommandLineBuildLog</string>
+			<key>documentTypeString</key>
+			<string>&lt;nil&gt;</string>
+			<key>domainType</key>
+			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
+			<key>fileName</key>
+			<string>A7A1A76B-9E54-4A62-A9A0-D7AE1736C982.xcactivitylog</string>
+			<key>hasPrimaryLog</key>
+			<true/>
+			<key>primaryObservable</key>
+			<dict>
+				<key>highLevelStatus</key>
+				<string>S</string>
+				<key>totalNumberOfAnalyzerIssues</key>
+				<integer>0</integer>
+				<key>totalNumberOfErrors</key>
+				<integer>0</integer>
+				<key>totalNumberOfTestFailures</key>
+				<integer>0</integer>
+				<key>totalNumberOfWarnings</key>
+				<integer>0</integer>
+			</dict>
+			<key>schemeIdentifier-containerName</key>
+			<string>Untitled Project project</string>
+			<key>schemeIdentifier-schemeName</key>
+			<string>MyApp</string>
+			<key>schemeIdentifier-sharedScheme</key>
+			<integer>1</integer>
+			<key>signature</key>
+			<string>Building project Untitled Project with scheme MyApp and configuration Release</string>
+			<key>timeStartedRecording</key>
+			<real>817810519.76826596</real>
+			<key>timeStoppedRecording</key>
+			<real>817810524.54862201</real>
+			<key>title</key>
+			<string>Building project Untitled Project with scheme MyApp and configuration Release</string>
+			<key>uniqueIdentifier</key>
+			<string>A7A1A76B-9E54-4A62-A9A0-D7AE1736C982</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
