@@ -1,0 +1,32 @@
+{
+  "source": "/Users/russellcollis/Documents/GitHub/DFU/DFU/MyApp.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "DFU Restore",
+        "location": {
+          "startingColumn": 16,
+          "startingLine": 9
+        }
+      },
+      {
+        "comment": "",
+        "key": "About DFU Restore",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 18
+        }
+      },
+      {
+        "comment": "",
+        "key": "Acknowledgements",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 19
+        }
+      }
+    ]
+  },
+  "version": 1
+}

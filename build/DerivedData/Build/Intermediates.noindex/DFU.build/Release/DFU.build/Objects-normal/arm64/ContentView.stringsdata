@@ -1,0 +1,696 @@
+{
+  "source": "/Users/russellcollis/Documents/GitHub/DFU/DFU/ContentView.swift",
+  "tables": {
+    "Localizable": [
+      {
+        "comment": "",
+        "key": "© 2026 Russell Collis",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 76
+        }
+      },
+      {
+        "comment": "",
+        "key": "DFU Restore",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 55
+        }
+      },
+      {
+        "comment": "",
+        "key": "Version %@",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 56
+        }
+      },
+      {
+        "comment": "",
+        "key": "Needs attention",
+        "location": {
+          "startingColumn": 45,
+          "startingLine": 109
+        }
+      },
+      {
+        "comment": "",
+        "key": "Show Log",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 166
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 167
+        }
+      },
+      {
+        "comment": "",
+        "key": "Keeping this Mac awake until the job finishes",
+        "location": {
+          "startingColumn": 35,
+          "startingLine": 143
+        }
+      },
+      {
+        "comment": "",
+        "key": "Keeping this Mac awake",
+        "location": {
+          "startingColumn": 49,
+          "startingLine": 144
+        }
+      },
+      {
+        "comment": "",
+        "key": "Elapsed time",
+        "location": {
+          "startingColumn": 57,
+          "startingLine": 151
+        }
+      },
+      {
+        "comment": "",
+        "key": "Check Again",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 187
+        }
+      },
+      {
+        "comment": "",
+        "key": "Get from the App Store",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 201
+        }
+      },
+      {
+        "comment": "",
+        "key": "Open",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 203
+        }
+      },
+      {
+        "comment": "",
+        "key": "Install Automation Tools…",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 213
+        }
+      },
+      {
+        "comment": "",
+        "key": "In Apple Configurator, choose Apple Configurator > Install Automation Tools.",
+        "location": {
+          "startingColumn": 35,
+          "startingLine": 216
+        }
+      },
+      {
+        "comment": "",
+        "key": "GitHub",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 223
+        }
+      },
+      {
+        "comment": "",
+        "key": "Build and Install",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 225
+        }
+      },
+      {
+        "comment": "",
+        "key": "Clones and builds macvdmtool, then installs it in /usr/local/bin.",
+        "location": {
+          "startingColumn": 61,
+          "startingLine": 228
+        }
+      },
+      {
+        "comment": "",
+        "key": "Needs the Command Line Tools. Clicking this installs them first.",
+        "location": {
+          "startingColumn": 61,
+          "startingLine": 229
+        }
+      },
+      {
+        "comment": "",
+        "key": "Remove",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 240
+        }
+      },
+      {
+        "comment": "",
+        "key": "Set Up…",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 244
+        }
+      },
+      {
+        "comment": "",
+        "key": "GitHub",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 253
+        }
+      },
+      {
+        "comment": "",
+        "key": "Download Installer",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 255
+        }
+      },
+      {
+        "comment": "",
+        "key": "Read the macvdmtool and cfgutil guide",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 271
+        }
+      },
+      {
+        "comment": "",
+        "key": "Rescan Folder",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 322
+        }
+      },
+      {
+        "comment": "",
+        "key": "Download Firmware…",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 324
+        }
+      },
+      {
+        "comment": "",
+        "key": "Choose…",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 337
+        }
+      },
+      {
+        "comment": "",
+        "key": "Show in Finder",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 338
+        }
+      },
+      {
+        "comment": "",
+        "key": "No IPSW files in this folder",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 349
+        }
+      },
+      {
+        "comment": "",
+        "key": "Download one with mist below, or choose another folder.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 350
+        }
+      },
+      {
+        "comment": "",
+        "key": "Name",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 357
+        }
+      },
+      {
+        "comment": "",
+        "key": "Size",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 365
+        }
+      },
+      {
+        "comment": "",
+        "key": "SHA-256",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 369
+        }
+      },
+      {
+        "comment": "",
+        "key": "Modified",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 377
+        }
+      },
+      {
+        "comment": "",
+        "key": "Continue to DFU and Restore",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 394
+        }
+      },
+      {
+        "comment": "",
+        "key": "Show betas",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 410
+        }
+      },
+      {
+        "comment": "",
+        "key": "Signed only",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 411
+        }
+      },
+      {
+        "comment": "",
+        "key": "Apple only allows restoring firmware it's still signing.",
+        "location": {
+          "startingColumn": 23,
+          "startingLine": 413
+        }
+      },
+      {
+        "comment": "",
+        "key": "Load List",
+        "location": {
+          "startingColumn": 51,
+          "startingLine": 414
+        }
+      },
+      {
+        "comment": "",
+        "key": "Reload",
+        "location": {
+          "startingColumn": 65,
+          "startingLine": 414
+        }
+      },
+      {
+        "comment": "",
+        "key": "Asking mist for the firmware list…",
+        "location": {
+          "startingColumn": 59,
+          "startingLine": 426
+        }
+      },
+      {
+        "comment": "",
+        "key": "Click Load List to see the firmware mist can download.",
+        "location": {
+          "startingColumn": 100,
+          "startingLine": 426
+        }
+      },
+      {
+        "comment": "",
+        "key": "Go to Tools",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 422
+        }
+      },
+      {
+        "comment": "",
+        "key": "Name",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 433
+        }
+      },
+      {
+        "comment": "",
+        "key": "Version",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 436
+        }
+      },
+      {
+        "comment": "",
+        "key": "Build",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 437
+        }
+      },
+      {
+        "comment": "",
+        "key": "Size",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 441
+        }
+      },
+      {
+        "comment": "",
+        "key": "Released",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 445
+        }
+      },
+      {
+        "comment": "",
+        "key": "Status",
+        "location": {
+          "startingColumn": 33,
+          "startingLine": 446
+        }
+      },
+      {
+        "comment": "",
+        "key": "Download Selected",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 468
+        }
+      },
+      {
+        "comment": "",
+        "key": "Put the connected Mac into DFU mode?",
+        "location": {
+          "startingColumn": 16,
+          "startingLine": 602
+        }
+      },
+      {
+        "comment": "",
+        "key": "Erase and restore the target Mac?",
+        "location": {
+          "startingColumn": 16,
+          "startingLine": 609
+        }
+      },
+      {
+        "comment": "",
+        "key": "Refresh Devices",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 493
+        }
+      },
+      {
+        "comment": "",
+        "key": "Go to Tools",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 503
+        }
+      },
+      {
+        "comment": "",
+        "key": "Choose Firmware…",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 511
+        }
+      },
+      {
+        "comment": "",
+        "key": "Change…",
+        "location": {
+          "startingColumn": 24,
+          "startingLine": 513
+        }
+      },
+      {
+        "comment": "",
+        "key": "Connect the target Mac to this Mac through the DFU port on both ends.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 532
+        }
+      },
+      {
+        "comment": "",
+        "key": "Keep the target Mac powered on. macvdmtool reboots it into DFU mode.",
+        "location": {
+          "startingColumn": 22,
+          "startingLine": 533
+        }
+      },
+      {
+        "comment": "",
+        "key": "Enter DFU Mode…",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 542
+        }
+      },
+      {
+        "comment": "",
+        "key": "cfgutil isn't installed, so connected devices can't be listed.",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 551
+        }
+      },
+      {
+        "comment": "",
+        "key": "Waiting for a device in DFU mode. Checks every 3 seconds.",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 552
+        }
+      },
+      {
+        "comment": "",
+        "key": "Stop Check",
+        "location": {
+          "startingColumn": 52,
+          "startingLine": 584
+        }
+      },
+      {
+        "comment": "",
+        "key": "Stop Restore",
+        "location": {
+          "startingColumn": 67,
+          "startingLine": 584
+        }
+      },
+      {
+        "comment": "",
+        "key": "Restore macOS…",
+        "location": {
+          "startingColumn": 32,
+          "startingLine": 587
+        }
+      },
+      {
+        "comment": "",
+        "key": "Enter DFU Mode",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 603
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 604
+        }
+      },
+      {
+        "comment": "",
+        "key": "Erase and Restore",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 610
+        }
+      },
+      {
+        "comment": "",
+        "key": "Cancel",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 611
+        }
+      },
+      {
+        "comment": "",
+        "key": "Full Log",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 627
+        }
+      },
+      {
+        "comment": "",
+        "key": "Copy",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 640
+        }
+      },
+      {
+        "comment": "",
+        "key": "Clear",
+        "location": {
+          "startingColumn": 20,
+          "startingLine": 641
+        }
+      },
+      {
+        "comment": "",
+        "key": "Nothing yet.",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 656
+        }
+      },
+      {
+        "comment": "",
+        "key": "Time since this job started",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 686
+        }
+      },
+      {
+        "comment": "",
+        "key": "DFU Restore",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 761
+        }
+      },
+      {
+        "comment": "",
+        "key": "Version %@",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 762
+        }
+      },
+      {
+        "comment": "",
+        "key": "Copyright © 2026 Russell Collis. MIT License.",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 763
+        }
+      },
+      {
+        "comment": "",
+        "key": "%@, %lld percent",
+        "location": {
+          "startingColumn": 29,
+          "startingLine": 829
+        }
+      },
+      {
+        "comment": "",
+        "key": "%@  %lld%%",
+        "location": {
+          "startingColumn": 18,
+          "startingLine": 823
+        }
+      },
+      {
+        "comment": "",
+        "key": "Verify Now",
+        "location": {
+          "startingColumn": 28,
+          "startingLine": 847
+        }
+      },
+      {
+        "comment": "",
+        "key": "Selected",
+        "location": {
+          "startingColumn": 56,
+          "startingLine": 902
+        }
+      },
+      {
+        "comment": "",
+        "key": "Not selected",
+        "location": {
+          "startingColumn": 69,
+          "startingLine": 902
+        }
+      },
+      {
+        "comment": "",
+        "key": "ECID %@",
+        "location": {
+          "startingColumn": 44,
+          "startingLine": 888
+        }
+      },
+      {
+        "comment": "",
+        "key": "%@ · ECID %@",
+        "location": {
+          "startingColumn": 68,
+          "startingLine": 888
+        }
+      },
+      {
+        "comment": "",
+        "key": "%lld%%",
+        "location": {
+          "startingColumn": 26,
+          "startingLine": 925
+        }
+      },
+      {
+        "comment": "",
+        "key": "Elapsed %@",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 943
+        }
+      },
+      {
+        "comment": "",
+        "key": "About %@ left",
+        "location": {
+          "startingColumn": 35,
+          "startingLine": 945
+        }
+      },
+      {
+        "comment": "",
+        "key": "Keeping this Mac awake",
+        "location": {
+          "startingColumn": 31,
+          "startingLine": 948
+        }
+      }
+    ]
+  },
+  "version": 1
+}
